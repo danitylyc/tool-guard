@@ -1,0 +1,95 @@
+{
+  "methodology": {
+    "original_commit": "b26f41b",
+    "requests": 100000,
+    "replay_unique_arguments": 10000,
+    "payload_chars": 2048,
+    "output_cap_tokens": 100,
+    "notes": {
+      "A_B_C_D": "same 100k replay workload",
+      "B_C": "both start with an empty persistent cache",
+      "D": "10k entries pre-warmed in RAM before measured replay",
+      "tokens": "normalized ceil(characters/4) estimate across all arms"
+    }
+  },
+  "environment": {
+    "python": "3.11.9",
+    "platform": "Windows-10-10.0.26200-SP0"
+  },
+  "baselines": [
+    {
+      "name": "A_raw_replay",
+      "requests": 100000,
+      "underlying_executions": 100000,
+      "effective_dedup_rate": 0.0,
+      "wall_ms": 67.887,
+      "throughput_ops_per_s": 1473044.75,
+      "model_visible_tokens_est": 51500000,
+      "latency_ms": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0
+      }
+    },
+    {
+      "name": "B_original_toolguard_replay",
+      "requests": 100000,
+      "underlying_executions": 10000,
+      "effective_dedup_rate": 0.9,
+      "wall_ms": 241094.55,
+      "throughput_ops_per_s": 414.78,
+      "model_visible_tokens_est": 10800000,
+      "latency_ms": {
+        "p50": 2.0025,
+        "p95": 3.1009,
+        "p99": 3.6001
+      }
+    },
+    {
+      "name": "C_new_platform_cold_replay",
+      "requests": 100000,
+      "underlying_executions": 10000,
+      "effective_dedup_rate": 0.9,
+      "wall_ms": 6364.366,
+      "throughput_ops_per_s": 15712.48,
+      "model_visible_tokens_est": 10000000,
+      "latency_ms": {
+        "p50": 0.0077,
+        "p95": 0.4608,
+        "p99": 0.5881
+      }
+    },
+    {
+      "name": "D_new_platform_hot_memory",
+      "requests": 100000,
+      "underlying_executions": 0,
+      "effective_dedup_rate": 1.0,
+      "wall_ms": 1073.027,
+      "throughput_ops_per_s": 93194.31,
+      "model_visible_tokens_est": 10000000,
+      "latency_ms": {
+        "p50": 0.0077,
+        "p95": 0.0118,
+        "p99": 0.0198
+      }
+    }
+  ],
+  "comparisons": {
+    "original_vs_raw": {
+      "execution_reduction_pct": 90.0,
+      "output_reduction_pct": 79.03
+    },
+    "new_hot_vs_raw": {
+      "execution_reduction_pct": 100.0,
+      "output_reduction_pct": 80.58
+    },
+    "new_cold_vs_original": {
+      "throughput_multiplier": 37.881,
+      "p95_latency_reduction_pct": 85.14
+    },
+    "new_hot_vs_original": {
+      "throughput_multiplier": 224.684,
+      "p95_latency_reduction_pct": 99.62
+    }
+  }
+}

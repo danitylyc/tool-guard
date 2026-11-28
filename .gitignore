@@ -1,8 +1,16 @@
 __pycache__/
 *.pyc
+*.egg-info/
+.pytest_cache/
+.venv*/
+build/
+dist/
 bench_out/cache*/
+bench_out/functiontool_cache/
 *.db
 test_out.txt
 demo_out.txt
 bench_out.txt
 dbg_out.txt
+bench_out/openai_functiontool_benchmark.json
+bench_out/openai_functiontool_trace_audit.json

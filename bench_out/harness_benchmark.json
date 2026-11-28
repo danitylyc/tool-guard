@@ -1,0 +1,65 @@
+{
+  "environment": {
+    "python": "3.11.9",
+    "platform": "Windows-10-10.0.26200-SP0"
+  },
+  "workload": {
+    "invocations": 100000,
+    "distinct_arguments": 10000,
+    "repeats_per_argument": 10,
+    "payload_chars": 2048
+  },
+  "baseline": {
+    "tool_executions": 100000,
+    "wall_ms": 29.32239999063313,
+    "estimated_output_tokens": 52300000
+  },
+  "guarded": {
+    "tool_executions": 10000,
+    "wall_ms": 7339.652099995874,
+    "telemetry": {
+      "calls": 100000,
+      "cache_hits": 90000,
+      "coalesced": 0,
+      "cache_hit_rate": 0.9,
+      "effective_dedup_rate": 0.9,
+      "truncated": 10000,
+      "errors": 0,
+      "rate_limited": 0,
+      "total_in_tokens": 299900,
+      "total_out_tokens": 10000000,
+      "latency_ms": {
+        "p50": 0.008599949069321156,
+        "p95": 0.5267000524327159,
+        "max": 15.080900047905743
+      }
+    }
+  },
+  "changes": {
+    "execution_reduction_pct": 90.0,
+    "output_token_reduction_pct": 80.88,
+    "per_call_overhead_us": 73.103
+  },
+  "concurrent_singleflight": {
+    "requests": 1024,
+    "underlying_executions": 1,
+    "wall_ms": 34.67880003154278,
+    "telemetry": {
+      "calls": 1024,
+      "cache_hits": 1004,
+      "coalesced": 19,
+      "cache_hit_rate": 0.98046875,
+      "effective_dedup_rate": 0.9990234375,
+      "truncated": 0,
+      "errors": 0,
+      "rate_limited": 0,
+      "total_in_tokens": 4096,
+      "total_out_tokens": 4096,
+      "latency_ms": {
+        "p50": 0.007600057870149612,
+        "p95": 0.02329994458705187,
+        "max": 5.865600076504052
+      }
+    }
+  }
+}

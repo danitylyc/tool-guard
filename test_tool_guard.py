@@ -231,6 +231,7 @@ def test_telemetry_records_and_summary(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_wrap_smol_tool_preserves_schema_and_caches(tmp_path):
+    pytest.importorskip("smolagents")
     from smolagents import Tool
 
     class Doubler(Tool):

@@ -4,6 +4,10 @@
 
 ToolGuard 是为 LLM Agent 的**工具调用步骤**提供的即插即用治理层。它解决一个真实且反复出现的问题：在 agent 部署中，工具调用是失控成本与不可靠性的主要来源，而主流 agent 框架都没有内置治理层。
 
+当前版本还提供面向 harness 的可替换工具调用平台：`ToolSpec` 是统一的
+JSON Schema 合约，`ToolRegistry` 能对同一组实现导出 OpenAI Function Tool
+与 MCP Tool 描述并分发两种调用格式；同步和异步工具都可注册。
+
 > 本项目不是对现有项目的复现或微优化。它是一个**从具体问题出发的原创系统**，带有确定性测试套件与实测基准。
 
 ## 问题陈述
@@ -61,11 +65,93 @@ from smolagents import CodeAgent, Model
 agent = CodeAgent(tools=[wrap_smol_tool(my_tool, cache_dir=".cache")], model=model, max_steps=10)
 ```
 
+### Harness 注册中心与跨生态调用
+
+```python
+from tool_guard import ToolRegistry, ToolSpec
+
+registry = ToolRegistry()
+registry.register(
+    ToolSpec("weather", "查询天气", {"type": "object", "properties": {
+        "city": {"type": "string"}}, "required": ["city"]}),
+    lambda city: {"city": city, "celsius": 23},
+    cache_dir=".toolguard_cache", max_output_tokens=200,
+)
+openai_tools = registry.list_openai_tools()  # OpenAI function-tool 格式
+mcp_tools = registry.list_mcp_tools()        # MCP list_tools 格式
+result = registry.invoke_openai({"function": {"name": "weather", "arguments": '{"city":"Shanghai"}'}})
+```
+
+相同 key 的并发调用会 single-flight 合并，不同 key 默认并行；内存 LRU
+位于 SQLite 前面，持久化 key 按工具名隔离以避免跨工具误命中。协程工具可由
+`AsyncToolGuard` 注册；非线程安全集成可显式设置 `serialize_calls=True`。
+
 ## 实测结果（全部在本机测得，不涉及 LLM）
 
-### 单元测试 — `python -m pytest test_tool_guard.py -q`
+### 公平的 OpenAI Agents SDK `FunctionTool` 对照
 
-**19 项全部通过（1.51s）**，覆盖：缓存命中/失效、kwargs 顺序无关、易变参数忽略、TTL 过期、跨实例持久化、LRU 淘汰、头尾截断、JSON 字段截断、限流、重试恢复、不可重试错误透传、熔断开放、telemetry 记录与 JSONL、smolagents 适配器 schema 保持。
+`bench_openai_functiontool.py` 是可复现实验入口。它通过 SDK 的
+`execute_function_tool_calls` 执行 FunctionTool，只使用确定性 Python 工具和
+仅绑定 loopback 的本地 HTTP fixture，**不调用模型 API**。三组不是竞品关系，
+而是在相同 SDK 原生能力基础上考察 ToolGuard 的增量：
+
+| 组别 | 配置 |
+|---|---|
+| Native | SDK 严格 schema、750 ms 异步 timeout、SDK 工具输入/输出 allow-only guardrail、`max_function_tool_concurrency=64` |
+| Native + ToolGuard Lite | 完整保留 Native 配置，只增加 ToolGuard telemetry；禁用缓存、single-flight、输出预算、重试、熔断 |
+| Native + ToolGuard Full | 完整保留 Native 配置，并开启缓存、single-flight、1,024-token 输出预算、一次重试和熔断 |
+
+主矩阵每组独立运行五次，覆盖：10 万次全唯一的本地函数、20 ms/200 ms 本地
+HTTP（请求的缓存命中率为 0/50/90%）、大 JSON、flaky 本地 HTTP，以及 512 次
+同 key 并发突发。参数重放为固定随机种子的 Zipf(1.07) 热点与唯一长尾组合，
+因此命中率目标可解释；每次测量使用独立缓存，预热不计入，测量前执行 GC。
+JSON 产物包含中位数与最小/最大范围、p50/p95/p99、吞吐、真实工具执行数、
+成功率、输出 token、CPU/RSS 和 guardrail 调用次数；若没有 `tiktoken` 会明确
+标记 UTF-8/4 token 估算。
+
+```powershell
+.\.venv-harness-bench\Scripts\python.exe bench_openai_functiontool.py
+# 仅用于冒烟验证，不能用于对外结论
+.\.venv-harness-bench\Scripts\python.exe bench_openai_functiontool.py --quick
+# 独立的 tracing-on 审计（内存 no-op exporter，仍无网络/API）
+.\.venv-harness-bench\Scripts\python.exe bench_openai_functiontool.py --quick --trace-audit --output bench_out/openai_functiontool_trace_audit.json
+```
+
+产物为 `bench_out/openai_functiontool_benchmark.json`。默认关闭 tracing 以隔离
+工具调用平面开销；可选 tracing 审计只改变 tracing 开关，并使用相同 SDK/工具
+配置和内存 no-op processor，结果单列且绝不混入主结论。大 JSON 的输出预算会
+有意改变模型可见结果；缓存与重试仅适用于其确定性安全前提成立的工具。所有数值
+只代表本机，不代表远端 API 或含模型的端到端任务。
+
+仓库中的 JSON 由本 Windows 主机上 Agents SDK 0.26.0 的五次、tracing-off
+主矩阵生成。中位数仅作为本地测量参考：100k 全唯一 FunctionTool 路径中
+Native / Lite / Full 分别为 43.48 s / 50.97 s / 122.08 s（没有可复用缓存）；
+200 ms loopback HTTP 的 90% 热点重放中 Full 将真实执行从 360 降到 36；大 JSON
+将模型可见 token 估算从 22,478,000 降至 1,024,000；flaky HTTP 经过 300 次重试将
+任务成功率从 66.67% 提升至 100%；512 次同 key 突发将执行从 512 降至 1。各轮数据、
+范围和百分位请以 JSON 为准。
+
+### 单元测试 — `py -3.11 -m pytest -q`
+
+**24 项通过、1 项因未安装可选 smolagents 而跳过**，并增加 OpenAI/MCP
+合约往返、注册中心分发、缓存命名空间、同步并发合并、不同 key 并行、异步
+single-flight 与异步重试的覆盖。
+
+### 大样本性能测试 — `py -3.11 bench_harness.py`
+
+本机 Python 3.11.9 的确定性样本集为 **100,000 次调用**（10,000 个不同
+参数各重复 10 次）；每个未截断结果是 2,048 字符结构化负载。它衡量本地
+运行时，不把结果表述为远端 API 的端到端延迟。
+
+| 指标 | 裸调用 | ToolGuard | 变化 |
+|---|---:|---:|---:|
+| 底层工具执行 | 100,000 | 10,000 | **−90.00%** |
+| 模型可见输出 token（估算） | 52,300,000 | 10,000,000 | **−80.88%** |
+| ToolGuard 总耗时 | — | 7,339.65 ms | 对 29.32 ms 裸 in-process 循环增量 73.10 µs/调用 |
+| guard 延迟 p50 / p95 | — | 0.0086 / 0.5267 ms | 热内存缓存 |
+| 1,024 个同 key 并发请求 | 1,024 请求 | 1 次底层执行 | **99.90% 有效去重** |
+
+机器可读结果：`bench_out/harness_benchmark.json`。
 
 ### Benchmark — `python bench_tool_guard.py`（确定性场景）
 
@@ -92,8 +178,10 @@ agent = CodeAgent(tools=[wrap_smol_tool(my_tool, cache_dir=".cache")], model=mod
 
 ```
 tool_guard.py        # 库本体：L1–L4 各层、wrap_callable、wrap_smol_tool
-test_tool_guard.py   # 19 项确定性测试（pytest）
+test_tool_guard.py   # 原始治理层测试（pytest）
+test_platform.py     # OpenAI/MCP、同步/异步并发测试
 bench_tool_guard.py  # 三场景实测 benchmark（无需 LLM）
+bench_harness.py     # 100,000 调用跨生态运行时基准
 demo_smol_agent.py   # smolagents CodeAgent 端到端 demo（脚本模型）
 bench_out/           # 实测产物（results.json + telemetry.jsonl）
 ```

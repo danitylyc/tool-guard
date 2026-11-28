@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tool-guard"
+version = "0.2.0"
+description = "Portable governed tool invocation runtime for agent harnesses"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+readme = "README.md"
+classifiers = ["Programming Language :: Python :: 3", "License :: OSI Approved :: MIT License"]
+
+[tool.setuptools]
+py-modules = ["tool_guard"]
+
+[tool.pytest.ini_options]
+testpaths = ["test_tool_guard.py", "test_platform.py", "test_benchmark_framework.py", "test_openai_functiontool_benchmark.py"]

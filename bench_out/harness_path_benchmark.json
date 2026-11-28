@@ -1,0 +1,98 @@
+{
+  "methodology": {
+    "requests_per_path": 10000,
+    "unique_arguments": 1000,
+    "tool": "deterministic local Python function",
+    "note": "percentages compare each harness mode with its own raw path"
+  },
+  "results": [
+    {
+      "path": "openai_agents_function_raw",
+      "requests": 10000,
+      "underlying_executions": 10000,
+      "wall_ms": 1713.72,
+      "ops_s": 5835.26,
+      "p50_ms": 0.1351,
+      "p95_ms": 0.2243
+    },
+    {
+      "path": "langgraph_toolnode_raw",
+      "requests": 10000,
+      "underlying_executions": 10000,
+      "wall_ms": 15048.66,
+      "ops_s": 664.51,
+      "p50_ms": 1.3287,
+      "p95_ms": 2.2647
+    },
+    {
+      "path": "openai_agents_function_cold",
+      "requests": 10000,
+      "underlying_executions": 1000,
+      "wall_ms": 2484.85,
+      "ops_s": 4024.39,
+      "p50_ms": 0.1509,
+      "p95_ms": 0.7198
+    },
+    {
+      "path": "langgraph_toolnode_cold",
+      "requests": 10000,
+      "underlying_executions": 1000,
+      "wall_ms": 13908.79,
+      "ops_s": 718.97,
+      "p50_ms": 1.2416,
+      "p95_ms": 2.0745
+    },
+    {
+      "path": "openai_agents_function_hot",
+      "requests": 10000,
+      "underlying_executions": 0,
+      "wall_ms": 1680.23,
+      "ops_s": 5951.55,
+      "p50_ms": 0.1409,
+      "p95_ms": 0.1967
+    },
+    {
+      "path": "langgraph_toolnode_hot",
+      "requests": 10000,
+      "underlying_executions": 0,
+      "wall_ms": 13096.0,
+      "ops_s": 763.59,
+      "p50_ms": 1.2107,
+      "p95_ms": 1.7812
+    }
+  ],
+  "comparison_vs_raw": [
+    {
+      "harness": "openai_agents_function",
+      "mode": "cold",
+      "underlying_execution_reduction_pct": 90.0,
+      "throughput_change_pct": -31.03,
+      "p95_latency_change_pct": 220.91,
+      "wall_time_change_pct": 45.0
+    },
+    {
+      "harness": "openai_agents_function",
+      "mode": "hot",
+      "underlying_execution_reduction_pct": 100.0,
+      "throughput_change_pct": 1.99,
+      "p95_latency_change_pct": -12.3,
+      "wall_time_change_pct": -1.95
+    },
+    {
+      "harness": "langgraph_toolnode",
+      "mode": "cold",
+      "underlying_execution_reduction_pct": 90.0,
+      "throughput_change_pct": 8.2,
+      "p95_latency_change_pct": -8.4,
+      "wall_time_change_pct": -7.57
+    },
+    {
+      "harness": "langgraph_toolnode",
+      "mode": "hot",
+      "underlying_execution_reduction_pct": 100.0,
+      "throughput_change_pct": 14.91,
+      "p95_latency_change_pct": -21.35,
+      "wall_time_change_pct": -12.98
+    }
+  ]
+}

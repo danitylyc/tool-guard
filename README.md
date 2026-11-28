@@ -2,7 +2,7 @@
 
 > 中文版: [README_zh.md](./README_zh.md)
 
-ToolGuard is a drop-in governance layer for the **tool-call step** of LLM agents.
+ToolGuard is a drop-in governance layer and portable invocation runtime for the **tool-call step** of LLM agents.
 It solves a real, recurring production problem: tool calls are the main source
 of uncontrolled cost and unreliability in agent deployments, and mainstream
 agent frameworks ship no built-in control layer.
@@ -76,17 +76,119 @@ from smolagents import CodeAgent, Model
 agent = CodeAgent(tools=[wrap_smol_tool(my_tool, cache_dir=".cache")], model=model, max_steps=10)
 ```
 
+## Harness platform: one contract, replaceable ecosystems
+
+`0.2.0` promotes ToolGuard from a callable wrapper into the tool-call plane of
+an agent harness. `ToolSpec` is the single object-JSON-Schema contract. A
+`ToolRegistry` owns implementations and can expose the same catalog to an
+OpenAI-compatible planner or an MCP host, with no vendor SDK dependency.
+
+```python
+from tool_guard import ToolRegistry, ToolSpec
+
+registry = ToolRegistry()
+registry.register(
+    ToolSpec("weather", "Current weather", {
+        "type": "object", "properties": {"city": {"type": "string"}},
+        "required": ["city"],
+    }),
+    lambda city: {"city": city, "celsius": 23},
+    cache_dir=".toolguard_cache", max_output_tokens=200,
+)
+openai_tools = registry.list_openai_tools()
+mcp_tools = registry.list_mcp_tools()
+registry.invoke_openai({"function": {"name": "weather", "arguments": '{"city":"Shanghai"}'}})
+registry.invoke_mcp("weather", {"city": "Shanghai"})
+```
+
+The runtime supports sync and coroutine implementations (`ToolGuard` and
+`AsyncToolGuard`). Equal concurrent calls are single-flight coalesced, while
+different keys execute concurrently by default. A memory LRU fronts SQLite and
+persistent cache keys are namespaced by tool name; `serialize_calls=True` is
+available for non-thread-safe integrations.
+
 ## Measured results (all numbers measured on this machine, no LLM involved)
 
-### Unit tests — `python -m pytest test_tool_guard.py -q`
+### Fair OpenAI Agents SDK `FunctionTool` comparison
 
-**19 passed in 1.51s** covering: cache hit/miss, kwargs-order invariance,
+`bench_openai_functiontool.py` is the reproducible integration benchmark. It
+does not call a model API: FunctionTool calls are dispatched through the SDK's
+`execute_function_tool_calls` path against deterministic Python tools and a
+loopback-only HTTP fixture. It compares complementary configurations, not
+competing products:
+
+| arm | configuration |
+|---|---|
+| Native | Agents SDK strict schema, 750 ms async timeout, allow-only SDK tool input/output guardrails, and `max_function_tool_concurrency=64` |
+| Native + ToolGuard Lite | exactly the Native SDK configuration plus ToolGuard telemetry; cache, single-flight, output budget, retry and circuit breaker are disabled |
+| Native + ToolGuard Full | exactly the Native SDK configuration plus cache, single-flight, a 1,024-token output budget, one retry and circuit breaker |
+
+The main matrix has five isolated repetitions per arm and covers: 100,000
+all-unique local function calls, 20 ms and 200 ms local HTTP at requested
+0/50/90% hot-cache replays, large JSON, flaky local HTTP, and a 512-request
+same-key burst. Replays are fixed-seed Zipf(1.07) hot keys plus unique long
+tail keys, so cache targets are explicit. Each trial has a fresh cache; warmup
+is excluded; GC runs before measurement. JSON reports median and min/max,
+p50/p95/p99, throughput, actual tool executions, success, output tokens,
+CPU/RSS, and guardrail counts. It uses `tiktoken` when available and otherwise
+labels UTF-8/4 as an estimate.
+
+```powershell
+.\.venv-harness-bench\Scripts\python.exe bench_openai_functiontool.py
+# small smoke test; never use its artifact for claims
+.\.venv-harness-bench\Scripts\python.exe bench_openai_functiontool.py --quick
+# separate tracing-on audit (in-memory no-op exporter; still no network/API)
+.\.venv-harness-bench\Scripts\python.exe bench_openai_functiontool.py --quick --trace-audit --output bench_out/openai_functiontool_trace_audit.json
+```
+
+Artifact: `bench_out/openai_functiontool_benchmark.json`. By default tracing
+is off to isolate tool-plane cost. The optional tracing audit changes only the
+tracing switch and uses the same SDK/tool configuration with an in-memory
+no-op processor; it is reported separately, never blended into the headline.
+The large JSON output budget deliberately changes the model-visible result,
+whereas cache/retry only apply when their deterministic safety assumptions
+hold. Results are local-host measurements, not a claim about remote APIs or an
+end-to-end model run.
+
+The checked-in artifact was produced by the five-repetition tracing-off matrix
+on this Windows host (Agents SDK 0.26.0). Its median highlights are deliberately
+reported as local measurements: the all-unique 100k FunctionTool path took
+43.48 s Native, 50.97 s Lite, and 122.08 s Full (no cache reuse); at 90% hot
+replay on 200 ms loopback HTTP, Full reduced real executions 360 -> 36; the
+large-JSON case reduced model-visible estimated tokens 22,478,000 ->
+1,024,000; flaky HTTP improved task success 66.67% -> 100% after 300 retry
+attempts; and the 512 same-key burst reduced executions 512 -> 1. See the JSON
+for every repetition, ranges and percentiles.
+
+### Unit tests — `py -3.11 -m pytest -q`
+
+**24 passed, 1 skipped** covering: cache hit/miss, kwargs-order invariance,
 volatile-arg ignoring, TTL expiry, cross-instance persistence, LRU eviction,
 head+tail truncation, JSON-field truncation, rate limiting, retry recovery,
 non-retryable error propagation, circuit breaker open, telemetry records +
 JSONL, smolagents adapter schema preservation.
 
-### Benchmark — `python bench_tool_guard.py` (deterministic scenarios)
+### Large benchmark — `py -3.11 bench_harness.py` (deterministic, 100,000 calls)
+
+Measured on this Windows host with Python 3.11.9. The corpus is **10,000
+distinct arguments repeated 10 times**, and every uncached result is a
+2,048-character structured payload. This is a reproducible runtime benchmark,
+not a claim about a remote tool's end-to-end latency.
+
+| metric | baseline | ToolGuard | change |
+|---|---:|---:|---:|
+| requested calls | 100,000 | 100,000 | — |
+| underlying executions | 100,000 | 10,000 | **−90.00%** |
+| model-visible output tokens (estimated) | 52,300,000 | 10,000,000 | **−80.88%** |
+| ToolGuard wall time | — | 7,339.65 ms | 73.10 µs/call over a 29.32 ms raw in-process loop |
+| guard latency p50 / p95 | — | 0.0086 / 0.5267 ms | hot in-memory cache |
+| same-key concurrent burst | 1,024 requests | 1 underlying execution | **99.90% effective deduplication** |
+
+Artifact: `bench_out/harness_benchmark.json`. The raw baseline is CPU-only;
+add the latency/cost of your real API or database to estimate production
+savings.
+
+### Legacy focused benchmark — `py -3.11 bench_tool_guard.py`
 
 | scenario | naive | guarded | effect |
 |---|---|---|---|
@@ -100,7 +202,8 @@ Trajectory replays the classic "uncertain retry": the agent calls the same
 expensive tool twice. Guarded arm: **2 → 1 tool executions (cache hit), wall
 0.428 s → 0.232 s, identical output**.
 
-Raw artifacts: `bench_out/bench_results.json`, `bench_out/bench_telemetry.jsonl`.
+Raw artifacts: `bench_out/bench_results.json`, `bench_out/bench_telemetry.jsonl`,
+`bench_out/harness_benchmark.json`.
 
 ## Honest limitations
 
@@ -118,9 +221,11 @@ Raw artifacts: `bench_out/bench_results.json`, `bench_out/bench_telemetry.jsonl`
 ## Layout
 
 ```
-tool_guard.py        # the library: layers L1–L4, wrap_callable, wrap_smol_tool
-test_tool_guard.py   # 19 deterministic tests (pytest)
+tool_guard.py        # portable contract, runtime, registry and adapters
+test_tool_guard.py   # original governance tests (pytest)
+test_platform.py     # OpenAI/MCP bridge and sync/async concurrency tests
 bench_tool_guard.py  # 3-scenario measured benchmark (no LLM)
+bench_harness.py     # 100,000-call cross-ecosystem runtime benchmark
 demo_smol_agent.py   # smolagents CodeAgent end-to-end demo (scripted model)
 bench_out/           # measured artifacts (results.json + telemetry.jsonl)
 ```

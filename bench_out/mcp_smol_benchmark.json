@@ -1,0 +1,41 @@
+[
+  {
+    "path": "smolagents_raw",
+    "requests": 10000,
+    "underlying_executions": 10000,
+    "wall_ms": 9.0,
+    "ops_s": 1111222.22
+  },
+  {
+    "path": "openai_agents_mcp_stdio_raw",
+    "requests": 10000,
+    "wall_ms": 14209.92,
+    "ops_s": 703.73
+  },
+  {
+    "path": "smolagents_cold",
+    "requests": 10000,
+    "underlying_executions": 1000,
+    "wall_ms": 1062.98,
+    "ops_s": 9407.53
+  },
+  {
+    "path": "openai_agents_mcp_stdio_cold",
+    "requests": 10000,
+    "wall_ms": 15125.31,
+    "ops_s": 661.14
+  },
+  {
+    "path": "smolagents_hot",
+    "requests": 10000,
+    "underlying_executions": 0,
+    "wall_ms": 606.2,
+    "ops_s": 16496.11
+  },
+  {
+    "path": "openai_agents_mcp_stdio_hot",
+    "requests": 10000,
+    "wall_ms": 14790.06,
+    "ops_s": 676.13
+  }
+]
